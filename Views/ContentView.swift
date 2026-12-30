@@ -1,39 +1,53 @@
 import SwiftUI
 
 struct ContentView: View {
-    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
-    @State private var selectedTab = 0
+    @AppStorage(AppSettings.hasSeenOnboarding) private var hasSeenOnboarding = false
+    @StateObject private var router = AppRouter()
+    @StateObject private var newTestModel = NewTestViewModel()
 
     var body: some View {
-        if !hasSeenOnboarding {
-            OnboardingView(hasSeenOnboarding: $hasSeenOnboarding)
-        } else {
-            TabView(selection: $selectedTab) {
-                TrendsView()
-                    .tabItem {
-                        Label("Trends", systemImage: "chart.line.uptrend.xyaxis")
-                    }
-                    .tag(0)
+        Group {
+            if !hasSeenOnboarding {
+                OnboardingView(hasSeenOnboarding: $hasSeenOnboarding)
+                    .transition(.opacity)
+            } else {
+                TabView(selection: $router.tab) {
+                    DashboardView()
+                        .tabItem {
+                            Label("Overview", systemImage: "chart.line.uptrend.xyaxis")
+                        }
+                        .tag(AppRouter.Tab.dashboard)
 
-                NewTestView()
-                    .tabItem {
-                        Label("New Test", systemImage: "plus.circle.fill")
-                    }
-                    .tag(1)
+                    NewTestView()
+                        .tabItem {
+                            Label(newTestModel.isEditingSavedTest ? "Edit Test" : "New Test", systemImage: "plus.circle.fill")
+                        }
+                        .tag(AppRouter.Tab.newTest)
 
-                TestHistoryView()
-                    .tabItem {
-                        Label("History", systemImage: "clock.fill")
-                    }
-                    .tag(2)
+                    TestHistoryView()
+                        .tabItem {
+                            Label("History", systemImage: "clock.fill")
+                        }
+                        .tag(AppRouter.Tab.history)
 
-                SettingsView()
-                    .tabItem {
-                        Label("Settings", systemImage: "gear")
+                    SettingsView()
+                        .tabItem {
+                            Label("Settings", systemImage: "gearshape.fill")
+                        }
+                        .tag(AppRouter.Tab.settings)
+                }
+                .overlay(alignment: .bottom) {
+                    if let toast = router.toast {
+                        ToastView(message: toast)
+                            .padding(.bottom, 70)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    .tag(3)
+                }
+                .transition(.opacity)
             }
-            .tint(.blue)
         }
+        .animation(.easeInOut(duration: 0.3), value: hasSeenOnboarding)
+        .environmentObject(router)
+        .environmentObject(newTestModel)
     }
 }

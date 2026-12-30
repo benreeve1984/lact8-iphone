@@ -3,158 +3,196 @@ import CoreData
 
 struct TestHistoryView: View {
     @Environment(\.managedObjectContext) private var viewContext
+    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var newTestModel: NewTestViewModel
+
     @FetchRequest(
         sortDescriptors: [NSSortDescriptor(keyPath: \TestEntity.testDate, ascending: false)],
         animation: .default)
-    private var tests: FetchedResults<TestEntity>
+    private var entities: FetchedResults<TestEntity>
 
-    @State private var selectedTest: LactateTest?
-    @State private var showingTestDetails = false
-    @State private var testToDelete: IndexSet?
-    @State private var showDeleteConfirmation = false
-    
+    @State private var pendingDelete: LactateTest?
+    @State private var errorMessage: String?
+
     var body: some View {
-        NavigationView {
-            List {
+        let tests = entities.compactMap(\.decodedTest)
+        let groups = Self.groupByYear(tests)
+
+        NavigationStack {
+            Group {
                 if tests.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "chart.xyaxis.line")
-                            .font(.system(size: 50))
-                            .foregroundColor(.secondary)
-                        Text("No Tests Yet")
-                            .font(.title2)
-                            .fontWeight(.semibold)
-                        Text("Complete your first lactate test to see it here")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
+                    ScrollView {
+                        EmptyStateView(
+                            icon: "clock.arrow.circlepath",
+                            title: "No tests yet",
+                            message: "Every test you save is kept here with its full report, ready to compare or export."
+                        ) {
+                            Button {
+                                router.tab = .newTest
+                            } label: {
+                                Text("Start a Test")
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(.top, 40)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 60)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                    .background(Theme.pageBackground.ignoresSafeArea())
                 } else {
-                    ForEach(tests) { testEntity in
-                        TestHistoryRow(testEntity: testEntity)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                HapticManager.selection()
-                                if let data = testEntity.testData,
-                                   let test = try? JSONDecoder().decode(LactateTest.self, from: data) {
-                                    selectedTest = test
-                                    showingTestDetails = true
+                    List {
+                        ForEach(groups, id: \.year) { group in
+                            Section(String(group.year)) {
+                                ForEach(group.tests) { test in
+                                    NavigationLink {
+                                        TestReportView(test: test)
+                                    } label: {
+                                        TestHistoryRow(test: test, previous: TestStore.previousTest(before: test, among: tests))
+                                    }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            pendingDelete = test
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                    }
                                 }
                             }
+                        }
                     }
-                    .onDelete { offsets in
-                        testToDelete = offsets
-                        showDeleteConfirmation = true
+                    .listStyle(.insetGrouped)
+                }
+            }
+            .navigationTitle("History")
+            .toolbar {
+                if !tests.isEmpty {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        exportMenu(tests)
                     }
                 }
             }
-            .navigationTitle("Test History")
-            .navigationBarTitleDisplayMode(.large)
-            .sheet(isPresented: $showingTestDetails) {
-                if let test = selectedTest {
-                    TestDetailView(test: test)
-                }
+            .confirmationDialog(
+                "Delete this test?",
+                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                titleVisibility: .visible,
+                presenting: pendingDelete
+            ) { test in
+                Button("Delete Test", role: .destructive) { delete(test) }
+                Button("Cancel", role: .cancel) { }
+            } message: { test in
+                Text("\(test.sportName), \(test.testDate.formatted(date: .abbreviated, time: .omitted)). This cannot be undone.")
             }
-            .alert("Delete Test?", isPresented: $showDeleteConfirmation) {
-                Button("Cancel", role: .cancel) {
-                    testToDelete = nil
-                }
-                Button("Delete", role: .destructive) {
-                    if let offsets = testToDelete {
-                        deleteTests(offsets: offsets)
-                    }
-                }
+            .alert("Something went wrong", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+                Button("OK", role: .cancel) { }
             } message: {
-                Text("This test will be permanently deleted. This action cannot be undone.")
+                Text(errorMessage ?? "")
             }
         }
-        .navigationViewStyle(StackNavigationViewStyle())
     }
 
-    private func deleteTests(offsets: IndexSet) {
-        HapticManager.warning()
-        withAnimation {
-            offsets.map { tests[$0] }.forEach(viewContext.delete)
-
-            do {
-                try viewContext.save()
-            } catch {
-                print("Error deleting test: \(error)")
+    private func exportMenu(_ tests: [LactateTest]) -> some View {
+        Menu {
+            Section("Export all \(tests.count) tests") {
+                ShareLink(item: CSVExport(tests: tests), preview: SharePreview("Lact8 tests (CSV)")) {
+                    Label("CSV (one row per step)", systemImage: "tablecells")
+                }
+                ShareLink(item: JSONExport(tests: tests), preview: SharePreview("Lact8 tests (JSON)")) {
+                    Label("JSON (full detail)", systemImage: "curlybraces")
+                }
             }
+        } label: {
+            Image(systemName: "square.and.arrow.up")
         }
-        testToDelete = nil
+        .accessibilityLabel("Export tests")
+    }
+
+    private func delete(_ test: LactateTest) {
+        do {
+            if let entity = try TestStore.existingEntity(for: test.id, in: viewContext) {
+                try TestStore.delete(entity, in: viewContext)
+            }
+            newTestModel.discardEditing(ofDeleted: [test.id])
+            HapticManager.warning()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        pendingDelete = nil
+    }
+
+    static func groupByYear(_ tests: [LactateTest]) -> [(year: Int, tests: [LactateTest])] {
+        let calendar = Calendar.current
+        let grouped = Dictionary(grouping: tests) { calendar.component(.year, from: $0.testDate) }
+        return grouped
+            .map { (year: $0.key, tests: $0.value.sorted { $0.testDate > $1.testDate }) }
+            .sorted { $0.year > $1.year }
     }
 }
 
 struct TestHistoryRow: View {
-    let testEntity: TestEntity
-    
-    private var test: LactateTest? {
-        guard let data = testEntity.testData else { return nil }
-        return try? JSONDecoder().decode(LactateTest.self, from: data)
-    }
-    
+    let test: LactateTest
+    let previous: LactateTest?
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label(testEntity.testType ?? "Unknown", systemImage: iconForTestType)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                
-                Spacer()
-                
-                Text(testEntity.testDate ?? Date(), style: .date)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            
-            HStack(spacing: 20) {
-                if testEntity.lt1Intensity > 0 {
+        let unit = test.unit
+        let comparison = TestComparison(current: test, previous: previous)
+
+        HStack(spacing: 12) {
+            Image(systemName: test.testType.icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 38, height: 38)
+                .background(Color.accentColor.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(test.testDate.formatted(.dateTime.day().month(.abbreviated)))
+                        .font(.subheadline.weight(.semibold))
+                    Text(test.sportName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        thresholdText("LT1", point: test.lt1, unit: unit, color: Theme.lt1)
+                        thresholdText("LT2", point: test.lt2, unit: unit, color: Theme.lt2)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("LT1")
-                            .font(.caption2)
-                            .foregroundColor(.green)
-                        Text("\(Int(testEntity.lt1Intensity)) W")
-                            .font(.caption)
-                            .fontWeight(.medium)
-                        Text("\(testEntity.lt1HeartRate) bpm")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
+                        thresholdText("LT1", point: test.lt1, unit: unit, color: Theme.lt1)
+                        thresholdText("LT2", point: test.lt2, unit: unit, color: Theme.lt2)
                     }
                 }
-                
-                if testEntity.lt2Intensity > 0 {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("LT2")
-                            .font(.caption2)
-                            .foregroundColor(.orange)
-                        Text("\(Int(testEntity.lt2Intensity)) W")
-                            .font(.caption)
-                            .fontWeight(.medium)
-                        Text("\(testEntity.lt2HeartRate) bpm")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                    }
+
+                if let change = comparison?.lt2Change, let improved = comparison?.lt2Improved {
+                    Label("LT2 \(change)", systemImage: improved ? "arrow.up.right" : "arrow.down.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(improved ? Theme.lt1 : Theme.heart)
+                        .labelStyle(CompactLabelStyle())
                 }
-                
-                Spacer()
             }
+
+            Spacer(minLength: 8)
+
+            Sparkline(points: test.points)
+                .frame(width: 56, height: 30)
         }
         .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
-    
-    private var iconForTestType: String {
-        switch testEntity.testType {
-        case "Cycling":
-            return "bicycle"
-        case "Running":
-            return "figure.run"
-        default:
-            return "chart.xyaxis.line"
+
+    private func thresholdText(_ name: String, point: ThresholdPoint?, unit: IntensityUnit, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(point.map { "\(name) \(unit.formatWithUnit($0.intensity))" } ?? "\(name) not found")
+                .font(.caption)
+                .foregroundStyle(point == nil ? .secondary : .primary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
         }
     }
 }

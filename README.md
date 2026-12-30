@@ -4,12 +4,13 @@ A lactate threshold testing app for iOS that helps athletes identify their aerob
 
 ## Features
 
-- **Step Test Recording** - Record lactate, heart rate, and power/pace data from incremental step tests
-- **Automatic Threshold Detection** - LT1 detected via first significant lactate rise (>0.3 mmol/L); LT2 calculated using the D-max method
-- **Multiple Zone Systems** - Choose from 3-Zone (Simple), 7-Zone (Touretski), or 8-Zone (Couzens) training systems
-- **Trend Tracking** - Monitor threshold progression over time with charts and statistics
-- **Data Export** - Export test results as JSON, CSV, or Markdown
-- **Heart Rate Zones** - Automatic HR zone calculation based on threshold heart rates
+- **Guided step tests** - Enter lactate, heart rate and intensity per step, with a stage timer that buzzes when it is time to sample, a live lactate curve, and a draft that survives closing the app
+- **Any unit you train in** - Watts, km/h, or pace (min/km) for running; decimal commas accepted
+- **Automatic threshold detection** - LT1 via first significant lactate rise (>0.3 mmol/L); LT2 via the D-max method
+- **A report that explains itself** - Plain-English training takeaways, the 4 mmol/L (OBLA) reference, W/kg, and data-quality notes that say how far to trust the result
+- **Compare over time** - Overlay the previous test on the lactate curve, see the change in each threshold, and chart progression per sport
+- **Training zones** - 3-Zone (Simple), 7-Zone (Touretski) or 8-Zone (Couzens), with intensity and heart-rate ranges side by side, shareable as text
+- **Edit and export** - Correct a saved test, share a summary or Markdown report, or export everything as CSV or JSON
 
 ## Requirements
 
@@ -39,6 +40,10 @@ A lactate threshold testing app for iOS that helps athletes identify their aerob
 
 5. Build and run (⌘R)
 
+### Shipping to TestFlight
+
+`scripts/ship.sh` archives a Release build and uploads it to App Store Connect. It reads an App Store Connect API key from `~/.appstoreconnect/config` and stamps the build number with the current time.
+
 ## How It Works
 
 ### Threshold Detection
@@ -48,7 +53,7 @@ A lactate threshold testing app for iOS that helps athletes identify their aerob
 - Fallback: Interpolation to 2.0 mmol/L if no clear rise detected
 
 **LT2 (Anaerobic Threshold)**
-- Uses the D-max method: finds the point of maximum perpendicular distance from a line connecting LT1 to the final test point
+- Uses the D-max method: of the steps between LT1 and the final step, the one furthest below the line connecting those two points
 
 ### Conducting a Test
 
@@ -64,21 +69,21 @@ lact8-iphone/
 ├── App/                    # App entry point
 ├── Models/                 # Data models (LactateTest, TestStep)
 ├── Views/                  # SwiftUI views
-│   ├── Components/         # Reusable chart and UI components
-│   ├── History/            # Test history list
-│   ├── NewTest/            # Test recording interface
+│   ├── Components/         # Reusable charts and report cards
+│   ├── Dashboard/          # Current thresholds, progression and zones
+│   ├── History/            # Test history list and export
+│   ├── NewTest/            # Test recording interface and stage timer
 │   ├── Onboarding/         # First-launch walkthrough
-│   ├── Results/            # Test results and detail views
-│   ├── Settings/           # App settings
-│   └── Trends/             # Threshold progression charts
-├── ViewModels/             # View models
-├── Services/               # Business logic (ThresholdCalculator, TrainingZoneCalculator)
+│   ├── Report/             # Full report for one test
+│   └── Settings/           # App settings
+├── ViewModels/             # New-test form state and stage timer
+├── Services/               # Threshold, zone and analysis logic, storage, export
 ├── Constants/              # App constants and thresholds
 ├── Persistence/            # Core Data stack
-├── Validation/             # Input validation
 ├── Errors/                 # Error types
-├── Utilities/              # Helper utilities
-└── Resources/              # Assets and Core Data model
+├── Utilities/              # Theme, settings, haptics
+├── Resources/              # Assets and Core Data model
+└── scripts/                # TestFlight ship script
 ```
 
 ## Acknowledgements

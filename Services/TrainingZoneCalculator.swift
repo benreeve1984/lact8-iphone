@@ -8,10 +8,57 @@ public struct TrainingZone {
     let description: String
 }
 
-public enum ZoneSystem: String, CaseIterable {
+public enum ZoneSystem: String, CaseIterable, Identifiable {
     case threeZone = "3-Zone (Simple)"
     case touretski = "7-Zone (Touretski)"
     case couzens = "8-Zone (Couzens)"
+
+    public var id: String { rawValue }
+
+    /// Stable key used in settings (matches the values 1.0 stored).
+    var storageKey: String {
+        switch self {
+        case .threeZone: return "threeZone"
+        case .touretski: return "touretski"
+        case .couzens: return "couzens"
+        }
+    }
+
+    init(storageKey: String) {
+        self = ZoneSystem.allCases.first { $0.storageKey == storageKey } ?? .threeZone
+    }
+
+    var summary: String {
+        switch self {
+        case .threeZone: return "Easy, moderate and hard, split at LT1 and LT2."
+        case .touretski: return "Gennadi Touretski's seven zones, anchored on LT1 and LT2."
+        case .couzens: return "Alan Couzens' eight zones with individual thresholds."
+        }
+    }
+}
+
+/// One training zone with both its intensity and heart-rate range.
+struct ZoneRow: Identifiable {
+    let id: Int
+    let name: String
+    let detail: String
+    let colorName: String
+    let intensityLower: Double
+    let intensityUpper: Double
+    let heartRateLower: Int?
+    let heartRateUpper: Int?
+    /// True for a top zone with no real ceiling; its upper bound is only an estimate.
+    var isOpenEnded = false
+
+    var heartRateText: String? {
+        guard let lower = heartRateLower, let upper = heartRateUpper else { return nil }
+        // Thresholds that sit close together can make a formula's range run backwards.
+        // Show nothing rather than a made-up range.
+        guard upper >= lower else { return nil }
+        let low = max(0, lower)
+        let high = upper
+        return low <= 0 ? "below \(high)" : "\(low)–\(high)"
+    }
 }
 
 /// Training zone calculations based on methodologies described in
@@ -338,6 +385,30 @@ class TrainingZoneCalculator {
                     description: "Speed work"
                 )
             ]
+        }
+    }
+
+    /// Intensity and heart-rate zones side by side for one zone system.
+    /// Pass `maxHR` as nil when heart-rate zones should be left out.
+    static func zoneRows(lt1: ThresholdPoint, lt2: ThresholdPoint, maxHR: Int?, system: ZoneSystem) -> [ZoneRow] {
+        let intensityZones = calculateZones(lt1: lt1.intensity, lt2: lt2.intensity, system: system)
+        let heartRateZones = maxHR.map {
+            getHeartRateZones(lt1HR: lt1.heartRate, lt2HR: lt2.heartRate, maxHR: $0, system: system)
+        }
+
+        return intensityZones.enumerated().map { index, zone in
+            let hr = heartRateZones.flatMap { $0.indices.contains(index) ? $0[index] : nil }
+            return ZoneRow(
+                id: index,
+                name: zone.name,
+                detail: zone.description,
+                colorName: zone.color,
+                intensityLower: zone.lowerBound,
+                intensityUpper: zone.upperBound,
+                heartRateLower: hr.map { Int($0.lowerBound.rounded()) },
+                heartRateUpper: hr.map { Int($0.upperBound.rounded()) },
+                isOpenEnded: system == .threeZone && index == intensityZones.count - 1
+            )
         }
     }
 }

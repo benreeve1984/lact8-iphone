@@ -23,6 +23,16 @@ struct OnboardingView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .animation(.easeInOut, value: currentPage)
+            .overlay(alignment: .topTrailing) {
+                if currentPage < totalPages - 1 {
+                    Button("Skip") {
+                        hasSeenOnboarding = true
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                }
+            }
 
             // Bottom controls
             VStack(spacing: 16) {
@@ -57,6 +67,7 @@ struct OnboardingView: View {
                         .buttonStyle(.borderedProminent)
                     } else {
                         Button("Get Started") {
+                            HapticManager.success()
                             hasSeenOnboarding = true
                         }
                         .buttonStyle(.borderedProminent)
@@ -77,8 +88,16 @@ private struct WelcomePage: View {
             Spacer()
 
             Image(systemName: "waveform.path.ecg")
-                .font(.system(size: 80))
-                .foregroundColor(.accentColor)
+                .font(.system(size: 64, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 132, height: 132)
+                .background(
+                    LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.7)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+                .shadow(color: Color.accentColor.opacity(0.35), radius: 18, y: 8)
+                .accessibilityHidden(true)
 
             Text("Welcome to Lact8")
                 .font(.largeTitle)
@@ -109,6 +128,12 @@ private struct WelcomePage: View {
                     icon: "heart.text.square",
                     title: "Personalized Zones",
                     description: "Get training zones based on YOUR physiology"
+                )
+
+                FeatureRow(
+                    icon: "timer",
+                    title: "Guided Step Tests",
+                    description: "A stage timer tells you when to sample"
                 )
             }
             .padding(.horizontal, 24)
@@ -184,7 +209,7 @@ private struct HowToTestPage: View {
                     StepItem(
                         number: 2,
                         title: "5-Minute Stages",
-                        description: "Each step should last 5 minutes to reach steady state"
+                        description: "Each step should last 5 minutes to reach steady state. The built-in stage timer keeps count."
                     )
 
                     StepItem(
@@ -201,8 +226,8 @@ private struct HowToTestPage: View {
 
                     StepItem(
                         number: 5,
-                        title: "Continue to Exhaustion",
-                        description: "Or until lactate rises sharply (>4-6 mmol/L)"
+                        title: "Stop Once It Climbs",
+                        description: "Carry on until lactate has risen sharply (above 4-6 mmol/L) or the effort is very hard. Stop at once if you feel unwell, and test with someone else around."
                     )
                 }
 
@@ -237,14 +262,14 @@ private struct UnderstandingResultsPage: View {
 
                 ThresholdExplanation(
                     title: "LT1 - Aerobic Threshold",
-                    description: "Detected when lactate first rises significantly (>0.3 mmol/L) above baseline. Below this intensity, you can exercise for hours. This marks the top of your easy/recovery zone.",
+                    description: "The last step before lactate first rises by more than 0.3 mmol/L from one step to the next. Below this intensity, you can exercise for hours. This marks the top of your easy/recovery zone.",
                     color: .green,
                     typical: "First rise"
                 )
 
                 ThresholdExplanation(
                     title: "LT2 - Anaerobic Threshold",
-                    description: "Calculated using the D-max method - the point of maximum curvature in your lactate response. Above this, lactate accumulates rapidly. Often called 'threshold pace'.",
+                    description: "Estimated with a modified D-max method: the step furthest below a straight line from LT1 to your final step, where the curve bends upwards. Above this, lactate accumulates rapidly. Often called 'threshold pace'.",
                     color: .orange,
                     typical: "D-max"
                 )
@@ -290,6 +315,7 @@ private struct FeatureRow: View {
                 Text(description)
                     .font(.subheadline)
                     .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

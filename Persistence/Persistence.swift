@@ -14,8 +14,17 @@ struct PersistenceController {
     /// Whether the persistence store loaded successfully
     var isLoaded: Bool { loadError == nil }
 
+    /// Loaded once so every container shares the same entity descriptions.
+    private static let model: NSManagedObjectModel = {
+        guard let url = Bundle.main.url(forResource: "Lact8", withExtension: "momd"),
+              let model = NSManagedObjectModel(contentsOf: url) else {
+            fatalError("Lact8 data model is missing from the app bundle")
+        }
+        return model
+    }()
+
     init(inMemory: Bool = false) {
-        container = NSPersistentContainer(name: "Lact8")
+        container = NSPersistentContainer(name: "Lact8", managedObjectModel: Self.model)
 
         if inMemory {
             container.persistentStoreDescriptions.first?.url = URL(fileURLWithPath: "/dev/null")
@@ -28,21 +37,17 @@ struct PersistenceController {
                 Self.logger.error("Failed to load persistent store: \(error.localizedDescription)")
                 loadError = error
 
-                // Attempt recovery by deleting corrupted store
-                if let storeURL = storeDescription.url {
-                    Self.logger.warning("Attempting to recover by removing corrupted store...")
-                    do {
-                        try FileManager.default.removeItem(at: storeURL)
-                        Self.logger.info("Removed corrupted store, will recreate on next launch")
-                    } catch {
-                        Self.logger.error("Failed to remove corrupted store: \(error.localizedDescription)")
-                    }
-                }
+                // Leave the store exactly where it is. The failure may be temporary (for
+                // example the phone is still locked), and the app shows an error screen
+                // rather than an empty history.
             }
         }
 
         self.loadError = loadError
         container.viewContext.automaticallyMergesChangesFromParent = true
+        if loadError == nil {
+            TestStore.repairDuplicateIDs(in: container.viewContext)
+        }
     }
 
     // MARK: - Save Context

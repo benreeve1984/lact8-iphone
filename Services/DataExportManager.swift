@@ -1,136 +1,218 @@
 import Foundation
-import CoreData
+import CoreTransferable
+import UniformTypeIdentifiers
 
-class DataExportManager {
-    
-    enum ExportFormat {
+/// Turns tests into text athletes can share with a coach or load into a spreadsheet.
+enum DataExportManager {
+
+    enum ExportFormat: String {
         case json
         case csv
         case markdown
-    }
-    
-    func exportTests(_ tests: [TestEntity], format: ExportFormat) -> Data? {
-        switch format {
-        case .json:
-            return exportAsJSON(tests)
-        case .csv:
-            return exportAsCSV(tests)
-        case .markdown:
-            return exportAsMarkdown(tests)
+
+        var fileExtension: String {
+            switch self {
+            case .json: return "json"
+            case .csv: return "csv"
+            case .markdown: return "md"
+            }
         }
     }
-    
-    private func exportAsJSON(_ tests: [TestEntity]) -> Data? {
-        let lactateTests = tests.compactMap { entity -> LactateTest? in
-            guard let data = entity.testData else { return nil }
-            return try? JSONDecoder().decode(LactateTest.self, from: data)
-        }
-        
-        return try? JSONEncoder().encode(lactateTests)
+
+    // MARK: - Single test
+
+    /// Short plain-text summary for messages.
+    static func summary(of test: LactateTest) -> String {
+        let unit = test.unit
+        var lines = [
+            "Lactate threshold test (\(test.sportName))",
+            test.testDate.formatted(date: .abbreviated, time: .omitted),
+            ""
+        ]
+        lines.append(thresholdLine("LT1", point: test.lt1, unit: unit))
+        lines.append(thresholdLine("LT2", point: test.lt2, unit: unit))
+        return lines.joined(separator: "\n")
     }
-    
-    private func exportAsCSV(_ tests: [TestEntity]) -> Data? {
-        var csv = "Date,Type,LT1 Intensity,LT1 HR,LT2 Intensity,LT2 HR\n"
-        
-        for test in tests {
-            let date = test.testDate?.formatted(date: .numeric, time: .omitted) ?? ""
-            let type = test.testType ?? ""
-            let lt1Intensity = test.lt1Intensity > 0 ? "\(Int(test.lt1Intensity))" : ""
-            let lt1HR = test.lt1HeartRate > 0 ? "\(test.lt1HeartRate)" : ""
-            let lt2Intensity = test.lt2Intensity > 0 ? "\(Int(test.lt2Intensity))" : ""
-            let lt2HR = test.lt2HeartRate > 0 ? "\(test.lt2HeartRate)" : ""
-            
-            csv += "\(date),\(type),\(lt1Intensity),\(lt1HR),\(lt2Intensity),\(lt2HR)\n"
+
+    /// Zones as plain text, ready to paste into a training plan.
+    static func zonesText(for test: LactateTest, system: ZoneSystem) -> String {
+        let analysis = TestAnalysis(test: test)
+        let unit = test.unit
+        var lines = [
+            "Training zones, \(system.rawValue)",
+            "\(test.sportName), tested \(test.testDate.formatted(date: .abbreviated, time: .omitted))",
+            ""
+        ]
+        for row in analysis.zoneRows(system: system) {
+            let range = row.isOpenEnded
+                ? unit.formatOpenRange(lower: row.intensityLower)
+                : unit.formatRange(lower: row.intensityLower, upper: row.intensityUpper)
+            var line = "\(row.name): \(range)"
+            if !unit.symbol.isEmpty { line += " \(unit.symbol)" }
+            if let heartRate = row.heartRateText { line += " | \(heartRate) bpm" }
+            lines.append(line)
         }
-        
-        return csv.data(using: .utf8)
+        return lines.joined(separator: "\n")
     }
-    
-    private func exportAsMarkdown(_ tests: [TestEntity]) -> Data? {
-        var markdown = "# Lactate Threshold Test Results\n\n"
-        
-        for test in tests {
-            markdown += "## Test: \(test.testDate?.formatted(date: .abbreviated, time: .omitted) ?? "Unknown")\n"
-            markdown += "**Type:** \(test.testType ?? "Unknown")\n\n"
-            
-            if test.lt1Intensity > 0 {
-                markdown += "### LT1 (Aerobic Threshold)\n"
-                markdown += "- Intensity: \(Int(test.lt1Intensity)) W\n"
-                markdown += "- Heart Rate: \(test.lt1HeartRate) bpm\n\n"
-            }
-            
-            if test.lt2Intensity > 0 {
-                markdown += "### LT2 (Anaerobic Threshold)\n"
-                markdown += "- Intensity: \(Int(test.lt2Intensity)) W\n"
-                markdown += "- Heart Rate: \(test.lt2HeartRate) bpm\n\n"
-            }
-            
-            markdown += "---\n\n"
+
+    static func markdown(for test: LactateTest) -> String {
+        let unit = test.unit
+        let analysis = TestAnalysis(test: test)
+        var md = "# Lactate Threshold Test\n\n"
+        md += "**Date:** \(test.testDate.formatted(date: .abbreviated, time: .omitted))  \n"
+        md += "**Sport:** \(test.sportName)  \n"
+        md += "**Intensity unit:** \(unit.title)\n\n"
+
+        md += "## Thresholds\n\n"
+        md += "| | \(unit.columnTitle) | Heart rate | Lactate |\n"
+        md += "|---|---|---|---|\n"
+        md += thresholdRow("LT1 (aerobic)", point: test.lt1, unit: unit)
+        md += thresholdRow("LT2 (anaerobic)", point: test.lt2, unit: unit)
+        if let obla = analysis.obla {
+            md += thresholdRow("4 mmol/L reference", point: obla, unit: unit)
         }
-        
-        return markdown.data(using: .utf8)
+
+        md += "\n## Steps\n\n"
+        md += "| Step | \(unit.columnTitle)\(unit.symbol.isEmpty ? "" : " (\(unit.symbol))") | Heart rate (bpm) | Lactate (mmol/L) |\n"
+        md += "|---|---|---|---|\n"
+        for point in test.points {
+            md += "| \(point.stepNumber) | \(unit.format(point.intensity)) | \(point.heartRate) | \(String(format: "%.1f", point.lactate)) |\n"
+        }
+
+        let notes = test.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !notes.isEmpty {
+            md += "\n## Notes\n\n\(notes)\n"
+        }
+        return md
     }
-    
-    func exportTest(_ test: LactateTest, format: ExportFormat) -> String {
-        switch format {
-        case .json:
-            if let data = try? JSONEncoder().encode(test),
-               let string = String(data: data, encoding: .utf8) {
-                return string
+
+    // MARK: - Many tests
+
+    /// One row per step, with the test's metadata and thresholds repeated on each row.
+    static func csv(for tests: [LactateTest]) -> String {
+        let header = [
+            "test_id", "date", "sport", "unit", "step", "intensity", "intensity_unit", "intensity_display",
+            "heart_rate_bpm", "lactate_mmol", "lt1_intensity", "lt1_heart_rate", "lt1_lactate",
+            "lt2_intensity", "lt2_heart_rate", "lt2_lactate", "lt1_display", "lt2_display", "notes"
+        ]
+        var rows = [header.joined(separator: ",")]
+
+        // The calendar day the athlete tested on, in their own time zone.
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+
+        for test in tests.sorted(by: { $0.testDate < $1.testDate }) {
+            let unit = test.unit
+            for point in test.points {
+                let fields: [String] = [
+                    test.id.uuidString,
+                    dateFormatter.string(from: test.testDate),
+                    test.sportName,
+                    unit.rawValue,
+                    String(point.stepNumber),
+                    number(point.intensity),
+                    // Pace is stored as speed, so say what the raw number is.
+                    unit.dimension == .speed ? "km/h" : unit.symbol,
+                    unit.format(point.intensity),
+                    String(point.heartRate),
+                    number(point.lactate),
+                    test.lt1Intensity.map(number) ?? "",
+                    test.lt1HeartRate.map(String.init) ?? "",
+                    test.lt1Lactate.map(number) ?? "",
+                    test.lt2Intensity.map(number) ?? "",
+                    test.lt2HeartRate.map(String.init) ?? "",
+                    test.lt2Lactate.map(number) ?? "",
+                    test.lt1Intensity.map(unit.formatWithUnit) ?? "",
+                    test.lt2Intensity.map(unit.formatWithUnit) ?? "",
+                    test.notes
+                ]
+                rows.append(fields.map(escapeCSV).joined(separator: ","))
             }
-            return ""
-            
-        case .csv:
-            var csv = "Step,Intensity,Heart Rate,Lactate\n"
-            for step in test.validSteps {
-                csv += "\(step.stepNumber),\(step.intensityValue ?? 0),\(step.heartRateValue ?? 0),\(step.lactateValue ?? 0)\n"
+        }
+        return rows.joined(separator: "\n") + "\n"
+    }
+
+    static func json(for tests: [LactateTest]) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(tests.sorted(by: { $0.testDate < $1.testDate })),
+              let string = String(data: data, encoding: .utf8) else { return "[]" }
+        return string
+    }
+
+    /// Writes an export to a temporary file so it can be shared as a document.
+    static func writeTemporaryFile(named name: String, format: ExportFormat, contents: String) -> URL? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(name)
+            .appendingPathExtension(format.fileExtension)
+        do {
+            try contents.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// Quotes a field when needed and neutralises spreadsheet formula injection.
+    static func escapeCSV(_ field: String) -> String {
+        var value = field
+        if let first = value.first, "=+-@\t\r".contains(first), Double(value.replacingOccurrences(of: ",", with: ".")) == nil {
+            value = "'" + value
+        }
+        guard value.contains(where: { ",\"\n\r".contains($0) }) else { return value }
+        return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+
+    private static func number(_ value: Double) -> String {
+        var text = String(format: "%.3f", value)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return text
+    }
+
+    private static func thresholdLine(_ name: String, point: ThresholdPoint?, unit: IntensityUnit) -> String {
+        guard let point else { return "\(name): not identified" }
+        return "\(name): \(unit.formatWithUnit(point.intensity)) @ \(point.heartRate) bpm (\(String(format: "%.1f", point.lactate)) mmol/L)"
+    }
+
+    private static func thresholdRow(_ name: String, point: ThresholdPoint?, unit: IntensityUnit) -> String {
+        guard let point else { return "| \(name) | not identified | | |\n" }
+        return "| \(name) | \(unit.formatWithUnit(point.intensity)) | \(point.heartRate) bpm | \(String(format: "%.1f", point.lactate)) mmol/L |\n"
+    }
+}
+
+/// All tests as a CSV document, written only when the athlete actually shares it.
+struct CSVExport: Transferable {
+    let tests: [LactateTest]
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .commaSeparatedText) { export in
+            guard let url = DataExportManager.writeTemporaryFile(
+                named: "lact8-tests", format: .csv, contents: DataExportManager.csv(for: export.tests)
+            ) else {
+                throw Lact8Error.exportFailed(format: "CSV", reason: "The file could not be written.")
             }
-            return csv
-            
-        case .markdown:
-            var markdown = "# Lactate Threshold Test\n\n"
-            markdown += "**Date:** \(test.testDate.formatted())\n"
-            markdown += "**Type:** \(test.testType.rawValue)\n\n"
-            
-            markdown += "## Results\n\n"
-            
-            if let lt1 = test.lt1Intensity {
-                markdown += "### LT1 (Aerobic Threshold)\n"
-                markdown += "- Intensity: \(Int(lt1)) W\n"
-                if let hr = test.lt1HeartRate {
-                    markdown += "- Heart Rate: \(hr) bpm\n"
-                }
-                if let lactate = test.lt1Lactate {
-                    markdown += "- Lactate: \(lactate) mmol/L\n"
-                }
-                markdown += "\n"
+            return SentTransferredFile(url)
+        }
+    }
+}
+
+/// All tests as a JSON document.
+struct JSONExport: Transferable {
+    let tests: [LactateTest]
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .json) { export in
+            guard let url = DataExportManager.writeTemporaryFile(
+                named: "lact8-tests", format: .json, contents: DataExportManager.json(for: export.tests)
+            ) else {
+                throw Lact8Error.exportFailed(format: "JSON", reason: "The file could not be written.")
             }
-            
-            if let lt2 = test.lt2Intensity {
-                markdown += "### LT2 (Anaerobic Threshold)\n"
-                markdown += "- Intensity: \(Int(lt2)) W\n"
-                if let hr = test.lt2HeartRate {
-                    markdown += "- Heart Rate: \(hr) bpm\n"
-                }
-                if let lactate = test.lt2Lactate {
-                    markdown += "- Lactate: \(lactate) mmol/L\n"
-                }
-                markdown += "\n"
-            }
-            
-            markdown += "## Raw Data\n\n"
-            markdown += "| Step | Intensity | HR | Lactate |\n"
-            markdown += "|------|-----------|----|---------|\n"
-            
-            for step in test.validSteps {
-                markdown += "| \(step.stepNumber) | \(step.intensityValue ?? 0) | \(step.heartRateValue ?? 0) | \(step.lactateValue ?? 0) |\n"
-            }
-            
-            if !test.notes.isEmpty {
-                markdown += "\n## Notes\n\n\(test.notes)\n"
-            }
-            
-            return markdown
+            return SentTransferredFile(url)
         }
     }
 }
