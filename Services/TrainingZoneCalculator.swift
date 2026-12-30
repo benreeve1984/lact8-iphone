@@ -1,11 +1,23 @@
 import Foundation
 
 public struct TrainingZone {
+    /// How much of the lower/upper pair means anything.
+    enum Span {
+        /// A normal range from lower to upper.
+        case closed
+        /// Everything above the lower bound; the upper bound is only a rough estimate.
+        case openEnded
+        /// No range at all. Short, fast work is set by heart rate and lactate,
+        /// not by a power or pace band.
+        case none
+    }
+
     let name: String
     let lowerBound: Double
     let upperBound: Double
     let color: String
     let description: String
+    var span: Span = .closed
 }
 
 public enum ZoneSystem: String, CaseIterable, Identifiable {
@@ -31,7 +43,7 @@ public enum ZoneSystem: String, CaseIterable, Identifiable {
     var summary: String {
         switch self {
         case .threeZone: return "Easy, moderate and hard, split at LT1 and LT2."
-        case .touretski: return "Gennadi Touretski's seven zones, anchored on LT1 and LT2."
+        case .touretski: return "Gennadi Touretski's seven zones, as Alan Couzens describes them, anchored on LT1 and LT2."
         case .couzens: return "Alan Couzens' eight zones with individual thresholds."
         }
     }
@@ -47,8 +59,19 @@ struct ZoneRow: Identifiable {
     let intensityUpper: Double
     let heartRateLower: Int?
     let heartRateUpper: Int?
+    var span: TrainingZone.Span = .closed
+
     /// True for a top zone with no real ceiling; its upper bound is only an estimate.
-    var isOpenEnded = false
+    var isOpenEnded: Bool { span == .openEnded }
+
+    /// The intensity range in the test's unit, or nil for zones that have none.
+    func intensityText(unit: IntensityUnit) -> String? {
+        switch span {
+        case .closed: return unit.formatRange(lower: intensityLower, upper: intensityUpper)
+        case .openEnded: return unit.formatOpenRange(lower: intensityLower)
+        case .none: return nil
+        }
+    }
 
     var heartRateText: String? {
         guard let lower = heartRateLower, let upper = heartRateUpper else { return nil }
@@ -61,14 +84,25 @@ struct ZoneRow: Identifiable {
     }
 }
 
-/// Training zone calculations based on methodologies described in
-/// "The Science of Maximal Athletic Development" by Alan Couzens
-/// https://alancouzens.substack.com/
-/// 
-/// Includes Gennadi Touretski's 7-zone system (used with Olympic champion Alex Popov)
-/// and Alan Couzens' 8-zone system with individualized thresholds
+/// Training zones as set out in chapter 6 of "The Science of Maximal Athletic
+/// Development" by Alan Couzens (https://alancouzens.substack.com/).
+///
+/// The chapter defines zones by heart rate and lactate relative to the aerobic
+/// threshold (AeT, here LT1) and anaerobic threshold (AnT, here LT2):
+///
+/// - Couzens' 8 zones (table 6.4): 0 below AeT-10 bpm, 1 AeT-10 to AeT, 2 AeT to AeT+10,
+///   3 the gap up to AnT-10, 4 AnT-10 to AnT, 5 AnT to max, 6 max-10 to max,
+///   7 (speed) AeT+10 to AnT with lactate capped at AnT.
+/// - Touretski's 7 zones (table 6.3 and the text under it): A1 below the first threshold,
+///   A2 just above it, AT just below the second threshold, with the gap between the
+///   thresholds split in three and the middle avoided; MVO2, LT, LP and Sp above the second.
+///
+/// The chapter gives no power or pace formulas. Power and pace bands here are this app's
+/// translation: a quarter of the LT1 to LT2 gap stands in for 10 bpm (which reproduces the
+/// chapter's worked example for zones 2 to 4), and zones that are short, fast efforts get
+/// no band at all.
 class TrainingZoneCalculator {
-    
+
     static func calculateZones(lt1: Double, lt2: Double, system: ZoneSystem) -> [TrainingZone] {
         switch system {
         case .threeZone:
@@ -79,317 +113,130 @@ class TrainingZoneCalculator {
             return calculateCouzensSystem(lt1: lt1, lt2: lt2)
         }
     }
-    
+
     private static func calculateThreeZoneSystem(lt1: Double, lt2: Double) -> [TrainingZone] {
         let maxEstimate = lt2 * ThresholdConstants.maxIntensityFromLT2Multiplier
 
         return [
-            TrainingZone(
-                name: "Zone 1 - Easy",
-                lowerBound: 0,
-                upperBound: lt1,
-                color: "green",
-                description: "Below first threshold - Easy aerobic work"
-            ),
-            TrainingZone(
-                name: "Zone 2 - Moderate",
-                lowerBound: lt1,
-                upperBound: lt2,
-                color: "yellow",
-                description: "Between thresholds - Steady/threshold work"
-            ),
-            TrainingZone(
-                name: "Zone 3 - Hard",
-                lowerBound: lt2,
-                upperBound: maxEstimate,
-                color: "red",
-                description: "Above second threshold - VO2max/anaerobic work"
-            )
+            TrainingZone(name: "Zone 1 - Easy", lowerBound: 0, upperBound: lt1, color: "green",
+                         description: "Below first threshold - Easy aerobic work"),
+            TrainingZone(name: "Zone 2 - Moderate", lowerBound: lt1, upperBound: lt2, color: "yellow",
+                         description: "Between thresholds - Steady/threshold work"),
+            TrainingZone(name: "Zone 3 - Hard", lowerBound: lt2, upperBound: maxEstimate, color: "red",
+                         description: "Above second threshold - VO2max/anaerobic work", span: .openEnded)
         ]
     }
-    
+
     private static func calculateTouretskiSystem(lt1: Double, lt2: Double) -> [TrainingZone] {
         let maxEstimate = lt2 * ThresholdConstants.maxIntensityFromLT2Multiplier
-        let recoveryUpper = lt1 * ZoneConstants.Touretski.recoveryUpperMultiplier
-        let thresholdMid = lt1 + (lt2 - lt1) * ZoneConstants.Touretski.thresholdMidpointFactor
-        let lactateToleranceUpper = lt2 * ZoneConstants.Touretski.lactateToleranceMultiplier
-        let speedLower = lt1 * ZoneConstants.Touretski.speedLowerMultiplier
+        let third = max(0, lt2 - lt1) / ZoneConstants.Touretski.gapDivisions
 
         return [
-            TrainingZone(
-                name: "A1 - Recovery",
-                lowerBound: 0,
-                upperBound: recoveryUpper,
-                color: "lightblue",
-                description: "Recovery pace (1-2mmol/L)"
-            ),
-            TrainingZone(
-                name: "A2 - Aerobic Base",
-                lowerBound: recoveryUpper,
-                upperBound: lt1,
-                color: "green",
-                description: "Aerobic base building (2-3mmol/L)"
-            ),
-            TrainingZone(
-                name: "AT - Aerobic Threshold",
-                lowerBound: lt1,
-                upperBound: thresholdMid,
-                color: "yellow",
-                description: "Aerobic threshold pace (3-5mmol/L)"
-            ),
-            TrainingZone(
-                name: "MVO2 - Max Aerobic",
-                lowerBound: thresholdMid,
-                upperBound: lt2,
-                color: "orange",
-                description: "Maximum aerobic power (5-10mmol/L)"
-            ),
-            TrainingZone(
-                name: "LT - Lactate Tolerance",
-                lowerBound: lt2,
-                upperBound: lactateToleranceUpper,
-                color: "red",
-                description: "Lactate tolerance (8-15mmol/L)"
-            ),
-            TrainingZone(
-                name: "LP - Lactate Production",
-                lowerBound: lactateToleranceUpper,
-                upperBound: maxEstimate,
-                color: "darkred",
-                description: "Lactate production (8-12mmol/L)"
-            ),
-            TrainingZone(
-                name: "SP - Speed",
-                lowerBound: speedLower,
-                upperBound: maxEstimate,
-                color: "purple",
-                description: "Speed/alactic work (3-6mmol/L)"
-            )
+            TrainingZone(name: "A1 - Easy Aerobic", lowerBound: 0, upperBound: lt1, color: "lightblue",
+                         description: "Below the first threshold (1-2 mmol/L). Most training belongs here."),
+            TrainingZone(name: "A2 - Aerobic", lowerBound: lt1, upperBound: lt1 + third, color: "green",
+                         description: "Just above the first threshold (2-3 mmol/L)"),
+            TrainingZone(name: "AT - Threshold", lowerBound: lt2 - third, upperBound: lt2, color: "yellow",
+                         description: "Just below the second threshold (3-5 mmol/L). The middle of the gap is avoided."),
+            TrainingZone(name: "MVO2 - Max Aerobic", lowerBound: lt2, upperBound: maxEstimate, color: "orange",
+                         description: "Above the second threshold (5-10 mmol/L)", span: .openEnded),
+            TrainingZone(name: "LT - Lactate Tolerance", lowerBound: lt2, upperBound: maxEstimate, color: "red",
+                         description: "Near-maximal repeats (8-15 mmol/L). Set by effort, not a power or pace band.", span: .none),
+            TrainingZone(name: "LP - Lactate Production", lowerBound: lt2, upperBound: maxEstimate, color: "darkred",
+                         description: "Short all-out efforts (8-12 mmol/L). Set by effort, not a power or pace band.", span: .none),
+            TrainingZone(name: "SP - Speed", lowerBound: lt2, upperBound: maxEstimate, color: "purple",
+                         description: "Very short, fast reps with full rest (3-6 mmol/L). Heart rate and lactate stay low.", span: .none)
         ]
     }
-    
+
     private static func calculateCouzensSystem(lt1: Double, lt2: Double) -> [TrainingZone] {
-        // For power/speed zones, we use fixed offsets similar to HR zones
-        // These approximate the 10bpm offsets in power/speed terms
-        let zoneOffset = (lt2 - lt1) / ZoneConstants.Couzens.zoneOffsetDivisor
+        // The chapter sets these zones 10 bpm either side of each threshold. In power or
+        // pace, a quarter of the gap between the thresholds stands in for 10 bpm.
+        let zoneOffset = max(0, lt2 - lt1) / ZoneConstants.Couzens.zoneOffsetDivisor
         let maxEstimate = lt2 + zoneOffset
 
         return [
-            TrainingZone(
-                name: "Zone 0 - Active Recovery",
-                lowerBound: 0,
-                upperBound: max(0, lt1 - zoneOffset),
-                color: "lightgray",
-                description: "Active recovery - movement for recovery"
-            ),
-            TrainingZone(
-                name: "Zone 1 - Easy Aerobic",
-                lowerBound: max(0, lt1 - zoneOffset),
-                upperBound: lt1,
-                color: "lightgreen",
-                description: "Easy aerobic - base building"
-            ),
-            TrainingZone(
-                name: "Zone 2 - Steady Endurance",
-                lowerBound: lt1,
-                upperBound: lt1 + zoneOffset,
-                color: "green",
-                description: "Steady endurance - first tier fast oxidative fibers"
-            ),
-            TrainingZone(
-                name: "Zone 3 - Moderate Aerobic",
-                lowerBound: lt1 + zoneOffset,
-                upperBound: lt2 - zoneOffset,
-                color: "yellow",
-                description: "Moderate aerobic - avoid unless race pace"
-            ),
-            TrainingZone(
-                name: "Zone 4 - Threshold",
-                lowerBound: lt2 - zoneOffset,
-                upperBound: lt2,
-                color: "orange",
-                description: "Threshold training - aerobic power"
-            ),
-            TrainingZone(
-                name: "Zone 5 - Max VO2",
-                lowerBound: lt2,
-                upperBound: maxEstimate,
-                color: "red",
-                description: "VO2max training - maximal aerobic power"
-            ),
-            TrainingZone(
-                name: "Zone 6 - Lactate Tolerance",
-                lowerBound: maxEstimate - (zoneOffset * ZoneConstants.Couzens.zone6LowerOffsetMultiplier),
-                upperBound: maxEstimate,
-                color: "darkred",
-                description: "Lactate tolerance/production"
-            ),
-            TrainingZone(
-                name: "Zone 7 - Speed",
-                lowerBound: lt1 + zoneOffset,
-                upperBound: lt2,
-                color: "purple",
-                description: "Speed/alactic work"
-            )
+            TrainingZone(name: "Zone 0 - Active Recovery", lowerBound: 0, upperBound: max(0, lt1 - zoneOffset), color: "lightgray",
+                         description: "As easy as you like - movement for recovery"),
+            TrainingZone(name: "Zone 1 - Easy Aerobic", lowerBound: max(0, lt1 - zoneOffset), upperBound: lt1, color: "lightgreen",
+                         description: "Easy aerobic - the bulk of training"),
+            TrainingZone(name: "Zone 2 - Steady Endurance", lowerBound: lt1, upperBound: lt1 + zoneOffset, color: "green",
+                         description: "Steady endurance - first tier of fast oxidative fibers"),
+            TrainingZone(name: "Zone 3 - Moderate Aerobic", lowerBound: lt1 + zoneOffset, upperBound: lt2 - zoneOffset, color: "yellow",
+                         description: "No man's land - avoid unless it is your race pace"),
+            TrainingZone(name: "Zone 4 - Threshold", lowerBound: lt2 - zoneOffset, upperBound: lt2, color: "orange",
+                         description: "Threshold training - aerobic power"),
+            TrainingZone(name: "Zone 5 - Max VO2", lowerBound: lt2, upperBound: maxEstimate, color: "red",
+                         description: "Above the second threshold - maximal aerobic power", span: .openEnded),
+            TrainingZone(name: "Zone 6 - Lactate Tolerance", lowerBound: lt2, upperBound: maxEstimate, color: "darkred",
+                         description: "Lactate tolerance/production - near-maximal efforts, set by effort not a band", span: .none),
+            TrainingZone(name: "Zone 7 - Speed", lowerBound: lt2, upperBound: maxEstimate, color: "purple",
+                         description: "Easy speed - short, fast reps with lactate kept at or under the LT2 level", span: .none)
         ]
     }
-    
+
     static func getHeartRateZones(lt1HR: Int, lt2HR: Int, maxHR: Int, system: ZoneSystem) -> [TrainingZone] {
         let lt1 = Double(lt1HR)
         let lt2 = Double(lt2HR)
         let max = Double(maxHR)
-        
+
         switch system {
         case .threeZone:
             return [
-                TrainingZone(
-                    name: "Zone 1 - Easy",
-                    lowerBound: 0,
-                    upperBound: lt1,
-                    color: "green",
-                    description: "Below first threshold"
-                ),
-                TrainingZone(
-                    name: "Zone 2 - Moderate",
-                    lowerBound: lt1,
-                    upperBound: lt2,
-                    color: "yellow",
-                    description: "Between thresholds"
-                ),
-                TrainingZone(
-                    name: "Zone 3 - Hard",
-                    lowerBound: lt2,
-                    upperBound: max,
-                    color: "red",
-                    description: "Above second threshold"
-                )
+                TrainingZone(name: "Zone 1 - Easy", lowerBound: 0, upperBound: lt1, color: "green",
+                             description: "Below first threshold"),
+                TrainingZone(name: "Zone 2 - Moderate", lowerBound: lt1, upperBound: lt2, color: "yellow",
+                             description: "Between thresholds"),
+                TrainingZone(name: "Zone 3 - Hard", lowerBound: lt2, upperBound: max, color: "red",
+                             description: "Above second threshold")
             ]
-            
+
         case .touretski:
-            let stdOffset = Double(ZoneConstants.HeartRate.standardOffset)
-            let lgOffset = Double(ZoneConstants.HeartRate.largeOffset)
-            let smOffset = Double(ZoneConstants.HeartRate.smallOffset)
-            let spOffset = Double(ZoneConstants.HeartRate.speedUpperOffset)
+            let third = Swift.max(0, lt2 - lt1) / ZoneConstants.Touretski.gapDivisions
+            let nearMax = max * ZoneConstants.Touretski.nearMaxFraction
 
             return [
-                TrainingZone(
-                    name: "A1",
-                    lowerBound: lt1 - lgOffset,
-                    upperBound: lt1 - stdOffset,
-                    color: "lightblue",
-                    description: "60-70% effort"
-                ),
-                TrainingZone(
-                    name: "A2",
-                    lowerBound: lt1 - stdOffset,
-                    upperBound: lt1,
-                    color: "green",
-                    description: "70-75% effort"
-                ),
-                TrainingZone(
-                    name: "AT",
-                    lowerBound: lt1,
-                    upperBound: lt2 - stdOffset,
-                    color: "yellow",
-                    description: "80-85% effort"
-                ),
-                TrainingZone(
-                    name: "MVO2",
-                    lowerBound: lt2 - stdOffset,
-                    upperBound: lt2,
-                    color: "orange",
-                    description: "90-95% effort"
-                ),
-                TrainingZone(
-                    name: "LT",
-                    lowerBound: lt2,
-                    upperBound: max - smOffset,
-                    color: "red",
-                    description: "95-100% effort"
-                ),
-                TrainingZone(
-                    name: "LP",
-                    lowerBound: max - smOffset,
-                    upperBound: max,
-                    color: "darkred",
-                    description: "95-100% effort"
-                ),
-                TrainingZone(
-                    name: "SP",
-                    lowerBound: lt1,
-                    upperBound: lt2 - spOffset,
-                    color: "purple",
-                    description: "80-85% effort"
-                )
+                TrainingZone(name: "A1", lowerBound: 0, upperBound: lt1, color: "lightblue",
+                             description: "Below the first threshold"),
+                TrainingZone(name: "A2", lowerBound: lt1, upperBound: lt1 + third, color: "green",
+                             description: "Just above the first threshold"),
+                TrainingZone(name: "AT", lowerBound: lt2 - third, upperBound: lt2, color: "yellow",
+                             description: "Just below the second threshold"),
+                TrainingZone(name: "MVO2", lowerBound: lt2, upperBound: max, color: "orange",
+                             description: "Above the second threshold"),
+                TrainingZone(name: "LT", lowerBound: nearMax, upperBound: max, color: "red",
+                             description: "95-100% of max"),
+                TrainingZone(name: "LP", lowerBound: nearMax, upperBound: max, color: "darkred",
+                             description: "95-100% of max"),
+                TrainingZone(name: "SP", lowerBound: max * ZoneConstants.Touretski.speedLowerFraction,
+                             upperBound: max * ZoneConstants.Touretski.speedUpperFraction, color: "purple",
+                             description: "80-85% of max")
             ]
-            
+
         case .couzens:
-            let stdOffset = Double(ZoneConstants.HeartRate.standardOffset)
-            let smOffset = Double(ZoneConstants.HeartRate.smallOffset)
+            let offset = Double(ZoneConstants.HeartRate.standardOffset)
 
             return [
-                TrainingZone(
-                    name: "Zone 0",
-                    lowerBound: 0,
-                    upperBound: lt1 - stdOffset,
-                    color: "lightgray",
-                    description: "Recovery"
-                ),
-                TrainingZone(
-                    name: "Zone 1",
-                    lowerBound: lt1 - stdOffset,
-                    upperBound: lt1,
-                    color: "lightgreen",
-                    description: "Easy aerobic"
-                ),
-                TrainingZone(
-                    name: "Zone 2",
-                    lowerBound: lt1,
-                    upperBound: lt1 + stdOffset,
-                    color: "green",
-                    description: "Steady endurance"
-                ),
-                TrainingZone(
-                    name: "Zone 3",
-                    lowerBound: lt1 + stdOffset,
-                    upperBound: lt2 - stdOffset,
-                    color: "yellow",
-                    description: "Moderate aerobic"
-                ),
-                TrainingZone(
-                    name: "Zone 4",
-                    lowerBound: lt2 - stdOffset,
-                    upperBound: lt2,
-                    color: "orange",
-                    description: "Threshold"
-                ),
-                TrainingZone(
-                    name: "Zone 5",
-                    lowerBound: lt2,
-                    upperBound: max - smOffset,
-                    color: "red",
-                    description: "Max VO2"
-                ),
-                TrainingZone(
-                    name: "Zone 6",
-                    lowerBound: max - smOffset,
-                    upperBound: max,
-                    color: "darkred",
-                    description: "Lactate tolerance"
-                ),
-                TrainingZone(
-                    name: "Zone 7",
-                    lowerBound: lt1,
-                    upperBound: lt2,
-                    color: "purple",
-                    description: "Speed work"
-                )
+                TrainingZone(name: "Zone 0", lowerBound: 0, upperBound: lt1 - offset, color: "lightgray",
+                             description: "Below AeT-10"),
+                TrainingZone(name: "Zone 1", lowerBound: lt1 - offset, upperBound: lt1, color: "lightgreen",
+                             description: "AeT-10 to AeT"),
+                TrainingZone(name: "Zone 2", lowerBound: lt1, upperBound: lt1 + offset, color: "green",
+                             description: "AeT to AeT+10"),
+                TrainingZone(name: "Zone 3", lowerBound: lt1 + offset, upperBound: lt2 - offset, color: "yellow",
+                             description: "Between zone 2 and zone 4"),
+                TrainingZone(name: "Zone 4", lowerBound: lt2 - offset, upperBound: lt2, color: "orange",
+                             description: "AnT-10 to AnT"),
+                TrainingZone(name: "Zone 5", lowerBound: lt2, upperBound: max, color: "red",
+                             description: "AnT to max"),
+                TrainingZone(name: "Zone 6", lowerBound: max - offset, upperBound: max, color: "darkred",
+                             description: "Max-10 to max"),
+                TrainingZone(name: "Zone 7", lowerBound: lt1 + offset, upperBound: lt2, color: "purple",
+                             description: "AeT+10 to AnT")
             ]
         }
     }
 
-    /// Intensity and heart-rate zones side by side for one zone system.
-    /// Pass `maxHR` as nil when heart-rate zones should be left out.
     static func zoneRows(lt1: ThresholdPoint, lt2: ThresholdPoint, maxHR: Int?, system: ZoneSystem) -> [ZoneRow] {
         let intensityZones = calculateZones(lt1: lt1.intensity, lt2: lt2.intensity, system: system)
         let heartRateZones = maxHR.map {
@@ -407,7 +254,7 @@ class TrainingZoneCalculator {
                 intensityUpper: zone.upperBound,
                 heartRateLower: hr.map { Int($0.lowerBound.rounded()) },
                 heartRateUpper: hr.map { Int($0.upperBound.rounded()) },
-                isOpenEnded: system == .threeZone && index == intensityZones.count - 1
+                span: zone.span
             )
         }
     }

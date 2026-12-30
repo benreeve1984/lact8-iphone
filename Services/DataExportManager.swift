@@ -44,12 +44,12 @@ enum DataExportManager {
             ""
         ]
         for row in analysis.zoneRows(system: system) {
-            let range = row.isOpenEnded
-                ? unit.formatOpenRange(lower: row.intensityLower)
-                : unit.formatRange(lower: row.intensityLower, upper: row.intensityUpper)
-            var line = "\(row.name): \(range)"
-            if !unit.symbol.isEmpty { line += " \(unit.symbol)" }
-            if let heartRate = row.heartRateText { line += " | \(heartRate) bpm" }
+            var parts: [String] = []
+            if let range = row.intensityText(unit: unit) {
+                parts.append(unit.symbol.isEmpty ? range : "\(range) \(unit.symbol)")
+            }
+            if let heartRate = row.heartRateText { parts.append("\(heartRate) bpm") }
+            let line = parts.isEmpty ? row.name : "\(row.name): \(parts.joined(separator: " | "))"
             lines.append(line)
         }
         return lines.joined(separator: "\n")

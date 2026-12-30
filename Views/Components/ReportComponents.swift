@@ -218,13 +218,20 @@ struct ZoneRowView: View {
             Spacer(minLength: 8)
 
             VStack(alignment: .trailing, spacing: 2) {
-                Text(intensityText)
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                if let heartRate = row.heartRateText {
+                if let intensityText {
+                    Text(intensityText)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                    if let heartRate = row.heartRateText {
+                        Text("\(heartRate) bpm")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                } else if let heartRate = row.heartRateText {
+                    // Short, fast zones have no power or pace band, only a heart-rate range.
                     Text("\(heartRate) bpm")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                 }
             }
@@ -234,10 +241,8 @@ struct ZoneRowView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var intensityText: String {
-        let range = row.isOpenEnded
-            ? unit.formatOpenRange(lower: row.intensityLower)
-            : unit.formatRange(lower: row.intensityLower, upper: row.intensityUpper)
+    private var intensityText: String? {
+        guard let range = row.intensityText(unit: unit) else { return nil }
         return unit.symbol.isEmpty ? range : "\(range) \(unit.symbol)"
     }
 }

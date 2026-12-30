@@ -1,49 +1,35 @@
 import Foundation
 
-/// Constants for training zone calculations
-/// Based on Touretski's 7-zone and Couzens' 8-zone systems
+/// Constants for training zone calculations.
+/// See TrainingZoneCalculator for how each maps to chapter 6 of Alan Couzens' book.
 enum ZoneConstants {
 
-    // MARK: - Touretski System Multipliers (Intensity)
+    // MARK: - Touretski's 7 zones
 
     enum Touretski {
-        /// Recovery zone upper bound as fraction of LT1 (85%)
-        static let recoveryUpperMultiplier: Double = 0.85
+        /// The gap between the two thresholds is split into this many parts: A2 is the
+        /// bottom one, AT the top one, and the middle is avoided.
+        static let gapDivisions: Double = 3.0
 
-        /// Aerobic threshold zone midpoint factor (50% between LT1 and LT2)
-        static let thresholdMidpointFactor: Double = 0.5
+        /// Lactate tolerance and production sit at 95-100% of max heart rate.
+        static let nearMaxFraction: Double = 0.95
 
-        /// Lactate tolerance upper bound as fraction of LT2 (105%)
-        static let lactateToleranceMultiplier: Double = 1.05
-
-        /// Speed zone lower bound as fraction of LT1 (70%)
-        static let speedLowerMultiplier: Double = 0.7
+        /// Speed work sits at 80-85% of max heart rate.
+        static let speedLowerFraction: Double = 0.80
+        static let speedUpperFraction: Double = 0.85
     }
 
-    // MARK: - Couzens System Divisor
+    // MARK: - Couzens' 8 zones
 
     enum Couzens {
-        /// Divisor to calculate zone offset from LT1-LT2 range
-        /// Results in approximately 10bpm equivalent in power terms
+        /// In power or pace, this fraction of the LT1 to LT2 gap stands in for 10 bpm.
         static let zoneOffsetDivisor: Double = 4.0
-
-        /// Multiplier for Zone 6 lower bound offset from max (50% of zone offset)
-        static let zone6LowerOffsetMultiplier: Double = 0.5
     }
 
-    // MARK: - Heart Rate Offsets (bpm)
+    // MARK: - Heart rate
 
     enum HeartRate {
-        /// Standard zone offset (bpm) - used for most zone boundaries
+        /// Width in bpm of the zones either side of each threshold, and of zone 6 below max.
         static let standardOffset: Int = 10
-
-        /// Large zone offset (bpm) - used for recovery zones
-        static let largeOffset: Int = 20
-
-        /// Small zone offset (bpm) - used near max HR
-        static let smallOffset: Int = 5
-
-        /// Speed zone upper offset from LT2 (bpm)
-        static let speedUpperOffset: Int = 15
     }
 }

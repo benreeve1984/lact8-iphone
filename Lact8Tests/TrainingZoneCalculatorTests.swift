@@ -62,13 +62,11 @@ final class TrainingZoneCalculatorTests: XCTestCase {
         }
     }
 
-    func testTouretskiSystem_recoveryZoneUsesCorrectMultiplier() {
+    func testTouretskiSystem_easyZoneEndsAtFirstThreshold() {
         let zones = TrainingZoneCalculator.calculateZones(lt1: lt1, lt2: lt2, system: .touretski)
 
-        let recoveryZone = zones[0]
-        let expectedUpper = lt1 * ZoneConstants.Touretski.recoveryUpperMultiplier
-
-        XCTAssertEqual(recoveryZone.upperBound, expectedUpper, accuracy: 0.1)
+        XCTAssertEqual(zones[0].lowerBound, 0)
+        XCTAssertEqual(zones[0].upperBound, lt1, accuracy: 0.1)
     }
 
     // MARK: - Couzens System Tests
@@ -121,23 +119,6 @@ final class TrainingZoneCalculatorTests: XCTestCase {
         XCTAssertEqual(zones[1].upperBound, Double(lt2HR))
         XCTAssertEqual(zones[2].lowerBound, Double(lt2HR))
         XCTAssertEqual(zones[2].upperBound, Double(maxHR))
-    }
-
-    func testHeartRateZones_touretski_usesStandardOffsets() {
-        let zones = TrainingZoneCalculator.getHeartRateZones(
-            lt1HR: lt1HR, lt2HR: lt2HR, maxHR: maxHR, system: .touretski
-        )
-
-        let stdOffset = Double(ZoneConstants.HeartRate.standardOffset)
-        let lgOffset = Double(ZoneConstants.HeartRate.largeOffset)
-
-        // A1 zone: lt1 - 20 to lt1 - 10
-        XCTAssertEqual(zones[0].lowerBound, Double(lt1HR) - lgOffset, accuracy: 0.1)
-        XCTAssertEqual(zones[0].upperBound, Double(lt1HR) - stdOffset, accuracy: 0.1)
-
-        // A2 zone: lt1 - 10 to lt1
-        XCTAssertEqual(zones[1].lowerBound, Double(lt1HR) - stdOffset, accuracy: 0.1)
-        XCTAssertEqual(zones[1].upperBound, Double(lt1HR), accuracy: 0.1)
     }
 
     func testHeartRateZones_couzens_usesStandardOffsets() {

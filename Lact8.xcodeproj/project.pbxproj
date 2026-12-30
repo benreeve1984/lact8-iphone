@@ -36,6 +36,7 @@
 		CCB26CD5C68D4B9899406945 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B679E10EDAEE7226A897DB9C /* AppSettings.swift */; };
 		D20D5CE8E0D71E0F4FF2139A /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F3FCF6825EB1C796F666816 /* OnboardingView.swift */; };
 		D2950236227BC6819C20167E /* ModelAndExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976A47A395E46FFE6E3935A2 /* ModelAndExportTests.swift */; };
+		D5F23F1BB766BA619D72A4A9 /* ChapterSixZoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2F66C493102A07FDA5FA7BB /* ChapterSixZoneTests.swift */; };
 		D6355342606F0CE0DD22EE58 /* TestHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F5ABD55D1DA07006A508F0 /* TestHistoryView.swift */; };
 		E57BF272679E8AAA7FC0D8C0 /* ResponseChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E03387CA4B361D474A0466B /* ResponseChart.swift */; };
 		F972A5D5A3C369034A4C46F0 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E37EE7DA0C68C0564CCCD7EF /* Theme.swift */; };
@@ -87,6 +88,7 @@
 		D61551FD9F311896058395B1 /* Lact8Tests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = Lact8Tests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D741DFCB747A86E03D79E5BE /* TrainingZoneCalculatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingZoneCalculatorTests.swift; sourceTree = "<group>"; };
 		DB17A296EDD52F52EB2196E1 /* TestReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestReportView.swift; sourceTree = "<group>"; };
+		E2F66C493102A07FDA5FA7BB /* ChapterSixZoneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChapterSixZoneTests.swift; sourceTree = "<group>"; };
 		E37EE7DA0C68C0564CCCD7EF /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		E74EBC993E266F70C961DAEE /* ReportComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportComponents.swift; sourceTree = "<group>"; };
 		F6F5ABD55D1DA07006A508F0 /* TestHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHistoryView.swift; sourceTree = "<group>"; };
@@ -116,6 +118,7 @@
 		082E6484E2F69ACEBA36D0D1 /* Lact8Tests */ = {
 			isa = PBXGroup;
 			children = (
+				E2F66C493102A07FDA5FA7BB /* ChapterSixZoneTests.swift */,
 				976A47A395E46FFE6E3935A2 /* ModelAndExportTests.swift */,
 				5C26FC113922BCEBB9CA4075 /* ReviewRegressionTests.swift */,
 				1317F1A67B0DD17D110D302C /* ThresholdCalculatorTests.swift */,
@@ -287,7 +290,7 @@
 			path = Models;
 			sourceTree = "<group>";
 		};
-		"TEMP_B9A88B0B-9654-48AC-9D67-6B6E254C7F0C" /* lact8-iphone */ = {
+		"TEMP_70A2FB3F-E4AB-43F5-9864-4B4F4A06C321" /* lact8-iphone */ = {
 			isa = PBXGroup;
 			children = (
 				4DE05DE0D3FC18B2AD530F63 /* ViewModels */,
@@ -397,6 +400,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D5F23F1BB766BA619D72A4A9 /* ChapterSixZoneTests.swift in Sources */,
 				D2950236227BC6819C20167E /* ModelAndExportTests.swift in Sources */,
 				39A42D21D9DB3988F956333F /* ReviewRegressionTests.swift in Sources */,
 				377595892BB0C16BDF40A7B3 /* ThresholdCalculatorTests.swift in Sources */,
